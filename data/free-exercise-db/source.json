@@ -1,0 +1,6 @@
+{
+  "dataset": "free-exercise-db",
+  "sourceRepository": "https://github.com/yuhonas/free-exercise-db",
+  "sourcePath": "dist/exercises.json",
+  "sourceCommit": "acd61f751fe15d618862ee3084f27e839222a28f"
+}

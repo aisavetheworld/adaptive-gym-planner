@@ -1,0 +1,42 @@
+{
+  "name": "adaptive-gym-planner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run --exclude \"**/*.integration.test.ts\"",
+    "test:watch": "vitest --exclude \"**/*.integration.test.ts\"",
+    "test:integration": "vitest run src/server/api/handlers.integration.test.ts --testTimeout 30000 --hookTimeout 30000",
+    "typecheck": "tsc --noEmit",
+    "prisma:generate": "prisma generate",
+    "prisma:format": "prisma format",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:push": "prisma db push",
+    "prisma:studio": "prisma studio",
+    "db:check-env": "tsx scripts/check-db-env.ts",
+    "exercise:build-seed": "tsx scripts/build-exercise-seed.ts",
+    "db:seed": "npm run exercise:build-seed && tsx prisma/seed.ts",
+    "smoke:e2e": "tsx scripts/smoke-e2e.ts",
+    "smoke:errors": "tsx scripts/smoke-errors.ts",
+    "eval:planning": "tsx scripts/eval-planning.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.6.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "next": "^16.2.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "prisma": "^6.6.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.2.4"
+  }
+}

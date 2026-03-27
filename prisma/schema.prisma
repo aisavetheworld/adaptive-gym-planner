@@ -1,0 +1,370 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UnitSystem {
+  METRIC
+  IMPERIAL
+}
+
+enum GoalType {
+  MUSCLE_GAIN
+  STRENGTH
+  FAT_LOSS
+  GENERAL_FITNESS
+}
+
+enum ExperienceLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum EquipmentType {
+  BODYWEIGHT
+  DUMBBELL
+  BARBELL
+  MACHINE
+  KETTLEBELL
+  CABLE
+  RESISTANCE_BAND
+  BENCH
+  PULLUP_BAR
+}
+
+enum MovementPattern {
+  SQUAT
+  HINGE
+  HORIZONTAL_PUSH
+  HORIZONTAL_PULL
+  VERTICAL_PUSH
+  VERTICAL_PULL
+  LUNGE
+  CARRY
+  CORE
+}
+
+enum MuscleGroup {
+  CHEST
+  BACK
+  SHOULDERS
+  BICEPS
+  TRICEPS
+  QUADS
+  HAMSTRINGS
+  GLUTES
+  CALVES
+  CORE
+  FULL_BODY
+}
+
+enum PlanStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum GeneratorMode {
+  DETERMINISTIC
+  HYBRID
+}
+
+enum WorkoutDayStatus {
+  PLANNED
+  COMPLETED
+  SKIPPED
+}
+
+enum WorkoutLogStatus {
+  IN_PROGRESS
+  COMPLETED
+  PARTIAL
+  SKIPPED
+}
+
+enum AdaptationTriggerType {
+  WEEKLY_REVIEW
+  MANUAL
+}
+
+enum AdaptationAction {
+  PROGRESS
+  MAINTAIN
+  REDUCE_VOLUME
+  DELOAD
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  name         String?
+  timezone     String     @default("UTC")
+  unitSystem   UnitSystem @default(METRIC)
+  activePlanId String?    @unique
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  profile          UserProfile?
+  plans            TrainingPlan[]    @relation("UserPlans")
+  activePlan       TrainingPlan?     @relation("UserActivePlan", fields: [activePlanId], references: [id], onDelete: SetNull)
+  workoutLogs      WorkoutLog[]
+  recoveryCheckIns RecoveryCheckIn[]
+
+  @@index([createdAt])
+}
+
+model UserProfile {
+  id                    String          @id @default(cuid())
+  userId                String          @unique
+  birthYear             Int?
+  heightCm              Decimal?        @db.Decimal(5, 2)
+  weightKg              Decimal?        @db.Decimal(5, 2)
+  goalType              GoalType
+  experienceLevel       ExperienceLevel
+  daysPerWeek           Int
+  sessionDurationMin    Int
+  availableWeekdays     Int[]
+  equipment             EquipmentType[]
+  injuryNotes           String?
+  constraints           Json?
+  onboardingCompletedAt DateTime?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Exercise {
+  id               String          @id @default(cuid())
+  slug             String          @unique
+  name             String
+  description      String?
+  movementPattern  MovementPattern
+  primaryMuscle    MuscleGroup
+  secondaryMuscles MuscleGroup[]
+  equipmentType    EquipmentType
+  difficulty       ExperienceLevel
+  isCompound       Boolean         @default(false)
+  isActive         Boolean         @default(true)
+  metadata         Json?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  workoutExercises WorkoutExercise[]
+  setLogs          SetLog[]
+
+  @@index([movementPattern, equipmentType])
+  @@index([isActive])
+}
+
+model TrainingPlan {
+  id              String          @id @default(cuid())
+  userId          String
+  name            String
+  status          PlanStatus      @default(DRAFT)
+  goalType        GoalType
+  experienceLevel ExperienceLevel
+  startDate       DateTime        @db.Date
+  endDate         DateTime        @db.Date
+  weeksCount      Int
+  generatorMode   GeneratorMode   @default(DETERMINISTIC)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  activatedAt     DateTime?
+  archivedAt      DateTime?
+
+  user             User                @relation("UserPlans", fields: [userId], references: [id], onDelete: Cascade)
+  activeForUser    User?               @relation("UserActivePlan")
+  weeks            TrainingWeek[]
+  adaptationEvents AdaptationEvent[]
+  generationRuns   PlanGenerationRun[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model TrainingWeek {
+  id         String   @id @default(cuid())
+  planId     String
+  weekNumber Int
+  startDate  DateTime @db.Date
+  endDate    DateTime @db.Date
+  isDeload   Boolean  @default(false)
+  focus      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  plan        TrainingPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  workoutDays WorkoutDay[]
+
+  @@unique([planId, weekNumber])
+  @@index([planId, startDate])
+}
+
+model WorkoutDay {
+  id                   String           @id @default(cuid())
+  weekId               String
+  dayNumber            Int
+  scheduledDate        DateTime         @db.Date
+  title                String
+  focus                String?
+  estimatedDurationMin Int
+  status               WorkoutDayStatus @default(PLANNED)
+  adaptationNote       String?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  week       TrainingWeek      @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  exercises  WorkoutExercise[]
+  workoutLog WorkoutLog?
+
+  @@unique([weekId, dayNumber])
+  @@index([scheduledDate])
+  @@index([weekId, status])
+}
+
+model WorkoutExercise {
+  id                String   @id @default(cuid())
+  workoutDayId      String
+  exerciseId        String
+  orderIndex        Int
+  setsPlanned       Int
+  repsMin           Int
+  repsMax           Int
+  targetRpeMin      Decimal  @db.Decimal(3, 1)
+  targetRpeMax      Decimal  @db.Decimal(3, 1)
+  restSeconds       Int
+  tempo             String?
+  substitutionGroup String?
+  isOptional        Boolean  @default(false)
+  notes             String?
+  createdAt         DateTime @default(now())
+
+  workoutDay WorkoutDay @relation(fields: [workoutDayId], references: [id], onDelete: Cascade)
+  exercise   Exercise   @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+  setLogs    SetLog[]
+
+  @@unique([workoutDayId, orderIndex])
+  @@index([workoutDayId])
+  @@index([exerciseId])
+}
+
+model WorkoutLog {
+  id                   String           @id @default(cuid())
+  userId               String
+  workoutDayId         String           @unique
+  status               WorkoutLogStatus @default(IN_PROGRESS)
+  startedAt            DateTime         @default(now())
+  endedAt              DateTime?
+  durationMin          Int?
+  sessionRpe           Decimal?         @db.Decimal(3, 1)
+  completionRatio      Decimal?         @db.Decimal(4, 3)
+  notes                String?
+  prescriptionSnapshot Json?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workoutDay WorkoutDay @relation(fields: [workoutDayId], references: [id], onDelete: Restrict)
+  setLogs    SetLog[]
+
+  @@index([userId, startedAt])
+  @@index([status])
+}
+
+model SetLog {
+  id                String   @id @default(cuid())
+  workoutLogId      String
+  workoutExerciseId String
+  exerciseId        String?
+  setIndex          Int
+  plannedRepsMin    Int?
+  plannedRepsMax    Int?
+  plannedRpeMin     Decimal? @db.Decimal(3, 1)
+  plannedRpeMax     Decimal? @db.Decimal(3, 1)
+  repsActual        Int?
+  weightKg          Decimal? @db.Decimal(6, 2)
+  rpe               Decimal? @db.Decimal(3, 1)
+  completed         Boolean  @default(true)
+  isWarmup          Boolean  @default(false)
+  note              String?
+  createdAt         DateTime @default(now())
+
+  workoutLog      WorkoutLog      @relation(fields: [workoutLogId], references: [id], onDelete: Cascade)
+  workoutExercise WorkoutExercise @relation(fields: [workoutExerciseId], references: [id], onDelete: Restrict)
+  exercise        Exercise?       @relation(fields: [exerciseId], references: [id], onDelete: SetNull)
+
+  @@unique([workoutLogId, workoutExerciseId, setIndex])
+  @@index([workoutLogId])
+  @@index([exerciseId])
+}
+
+model RecoveryCheckIn {
+  id             String   @id @default(cuid())
+  userId         String
+  date           DateTime @db.Date
+  sleepQuality   Int
+  soreness       Int
+  stress         Int
+  energy         Int
+  motivation     Int
+  painFlag       Boolean  @default(false)
+  readinessScore Int
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId, date])
+}
+
+model AdaptationEvent {
+  id               String                @id @default(cuid())
+  planId           String
+  targetWeekNumber Int
+  triggerType      AdaptationTriggerType @default(WEEKLY_REVIEW)
+  windowStart      DateTime              @db.Date
+  windowEnd        DateTime              @db.Date
+  adherenceScore   Decimal               @db.Decimal(4, 3)
+  avgSessionRpe    Decimal?              @db.Decimal(3, 1)
+  avgReadiness     Int?
+  painCheckInCount Int                   @default(0)
+  action           AdaptationAction
+  changes          Json
+  reasoning        String?
+  createdAt        DateTime              @default(now())
+
+  plan TrainingPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, targetWeekNumber])
+  @@index([planId, targetWeekNumber])
+  @@index([createdAt])
+}
+
+model PlanGenerationRun {
+  id               String        @id @default(cuid())
+  planId           String
+  engineVersion    String
+  generatorMode    GeneratorMode
+  inputSnapshot    Json
+  outputSnapshot   Json
+  llmModel         String?
+  llmUsed          Boolean       @default(false)
+  validationPassed Boolean       @default(true)
+  validationIssues Json?
+  fallbackUsed     Boolean       @default(false)
+  durationMs       Int?
+  createdAt        DateTime      @default(now())
+
+  plan TrainingPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId, createdAt])
+}
