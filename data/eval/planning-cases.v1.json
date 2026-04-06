@@ -1,0 +1,402 @@
+{
+  "version": "planning-cases.v1",
+  "cases": [
+    {
+      "id": "beginner-hypertrophy-dumbbell-back-bias",
+      "title": "Beginner hypertrophy with dumbbell and cable preference",
+      "tags": ["goal:muscle_gain", "level:beginner", "equipment:dumbbell", "constraint:avoid-barbell", "constraint:duration", "source:nl", "suite:llm"],
+      "profile": {
+        "goalType": "MUSCLE_GAIN",
+        "experienceLevel": "BEGINNER",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 50,
+        "availableWeekdays": [1, 3, 5],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BENCH", "CABLE"]
+      },
+      "naturalLanguageRequest": "Prefer dumbbells and cable work, dislike barbell squat, keep sessions under 50 minutes, add back volume.",
+      "expectations": {
+        "blockedEquipment": ["BARBELL"],
+        "forbiddenExerciseNameKeywords": ["barbell squat"],
+        "requiredMovementPatternsPerWeek": ["HORIZONTAL_PULL", "VERTICAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 60
+      }
+    },
+    {
+      "id": "intermediate-strength-shoulder-safe",
+      "title": "Intermediate strength with overhead pressing constraint",
+      "tags": ["goal:strength", "level:intermediate", "injury:shoulder", "source:nl"],
+      "profile": {
+        "goalType": "STRENGTH",
+        "experienceLevel": "INTERMEDIATE",
+        "daysPerWeek": 4,
+        "sessionDurationMin": 65,
+        "availableWeekdays": [1, 2, 4, 6],
+        "equipment": ["BODYWEIGHT", "BARBELL", "BENCH", "PULLUP_BAR", "DUMBBELL"]
+      },
+      "naturalLanguageRequest": "Strength focused style, avoid overhead pressing due to shoulder discomfort, keep moderate volume.",
+      "expectations": {
+        "blockedMovementPatterns": ["VERTICAL_PUSH"],
+        "requiredMovementPatternsPerWeek": ["SQUAT", "HINGE", "HORIZONTAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 75
+      }
+    },
+    {
+      "id": "beginner-fat-loss-knee-friendly",
+      "title": "Beginner fat loss with knee-friendly constraints",
+      "tags": ["goal:fat_loss", "level:beginner", "injury:knee", "constraint:duration", "source:nl", "suite:llm"],
+      "profile": {
+        "goalType": "FAT_LOSS",
+        "experienceLevel": "BEGINNER",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 45,
+        "availableWeekdays": [2, 4, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "RESISTANCE_BAND"],
+        "injuryNotes": "History of knee pain with deep knee flexion"
+      },
+      "naturalLanguageRequest": "General fitness style, knee pain history so avoid deep knee flexion, short sessions and low complexity.",
+      "expectations": {
+        "blockedMovementPatterns": ["SQUAT", "LUNGE"],
+        "minimumDistinctMovementPatternsPerWeek": 3,
+        "maxEstimatedDurationMin": 55
+      }
+    },
+    {
+      "id": "advanced-strength-full-gym-five-day",
+      "title": "Advanced strength full gym five-day split",
+      "tags": ["goal:strength", "level:advanced", "equipment:full-gym", "suite:ci"],
+      "profile": {
+        "goalType": "STRENGTH",
+        "experienceLevel": "ADVANCED",
+        "daysPerWeek": 5,
+        "sessionDurationMin": 75,
+        "availableWeekdays": [1, 2, 4, 5, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BARBELL", "MACHINE", "CABLE", "BENCH", "PULLUP_BAR"]
+      },
+      "options": {
+        "weeksCount": 6
+      },
+      "expectations": {
+        "requiredMovementPatternsPerWeek": ["SQUAT", "HINGE", "HORIZONTAL_PUSH", "HORIZONTAL_PULL", "VERTICAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 5,
+        "maxEstimatedDurationMin": 85
+      }
+    },
+    {
+      "id": "beginner-general-fitness-minimal-two-day",
+      "title": "Beginner general fitness with minimal equipment",
+      "tags": ["goal:general_fitness", "level:beginner", "equipment:minimal", "constraint:duration", "source:nl", "suite:ci", "suite:llm"],
+      "profile": {
+        "goalType": "GENERAL_FITNESS",
+        "experienceLevel": "BEGINNER",
+        "daysPerWeek": 2,
+        "sessionDurationMin": 40,
+        "availableWeekdays": [2, 5],
+        "equipment": ["BODYWEIGHT", "RESISTANCE_BAND"]
+      },
+      "naturalLanguageRequest": "Keep it simple, low complexity, and short full-body sessions.",
+      "expectations": {
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 50
+      }
+    },
+    {
+      "id": "intermediate-hypertrophy-dumbbell-only",
+      "title": "Intermediate hypertrophy with dumbbell-only preference",
+      "tags": ["goal:muscle_gain", "level:intermediate", "equipment:dumbbell-only", "constraint:avoid-barbell", "source:nl"],
+      "profile": {
+        "goalType": "MUSCLE_GAIN",
+        "experienceLevel": "INTERMEDIATE",
+        "daysPerWeek": 4,
+        "sessionDurationMin": 60,
+        "availableWeekdays": [1, 2, 4, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BENCH"]
+      },
+      "naturalLanguageRequest": "I only want dumbbells and bench work. No barbells or machines. Hypertrophy bias.",
+      "expectations": {
+        "blockedEquipment": ["BARBELL", "MACHINE", "CABLE"],
+        "requiredMovementPatternsPerWeek": ["HORIZONTAL_PUSH", "HORIZONTAL_PULL", "LUNGE"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 70
+      }
+    },
+    {
+      "id": "advanced-strength-no-machines-three-day",
+      "title": "Advanced strength with no machine dependency",
+      "tags": ["goal:strength", "level:advanced", "constraint:no-machines", "source:nl"],
+      "profile": {
+        "goalType": "STRENGTH",
+        "experienceLevel": "ADVANCED",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 70,
+        "availableWeekdays": [1, 3, 6],
+        "equipment": ["BODYWEIGHT", "BARBELL", "BENCH", "DUMBBELL", "PULLUP_BAR"]
+      },
+      "naturalLanguageRequest": "Powerbuilding feel, no machines, keep main lifts in.",
+      "expectations": {
+        "blockedEquipment": ["MACHINE", "CABLE"],
+        "requiredMovementPatternsPerWeek": ["SQUAT", "HINGE", "HORIZONTAL_PUSH", "VERTICAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 80
+      }
+    },
+    {
+      "id": "beginner-general-wrist-friendly",
+      "title": "Beginner general fitness with wrist-friendly pressing constraints",
+      "tags": ["goal:general_fitness", "level:beginner", "injury:wrist", "source:nl"],
+      "profile": {
+        "goalType": "GENERAL_FITNESS",
+        "experienceLevel": "BEGINNER",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 45,
+        "availableWeekdays": [1, 3, 5],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BENCH", "RESISTANCE_BAND"],
+        "injuryNotes": "Wrist irritation with loaded extension"
+      },
+      "naturalLanguageRequest": "Avoid high-pressure wrist positions and keep pressing conservative.",
+      "expectations": {
+        "blockedMovementPatterns": ["HORIZONTAL_PUSH", "VERTICAL_PUSH"],
+        "minimumDistinctMovementPatternsPerWeek": 3,
+        "maxEstimatedDurationMin": 55
+      }
+    },
+    {
+      "id": "intermediate-muscle-gain-pull-priority",
+      "title": "Intermediate muscle gain with pull priority",
+      "tags": ["goal:muscle_gain", "level:intermediate", "priority:pull", "constraint:avoid-barbell", "source:nl"],
+      "profile": {
+        "goalType": "MUSCLE_GAIN",
+        "experienceLevel": "INTERMEDIATE",
+        "daysPerWeek": 4,
+        "sessionDurationMin": 60,
+        "availableWeekdays": [1, 2, 4, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "CABLE", "BENCH", "PULLUP_BAR"]
+      },
+      "naturalLanguageRequest": "Build my back and lats. Prefer pull-ups, pulldowns, and rows. No barbell work.",
+      "expectations": {
+        "blockedEquipment": ["BARBELL"],
+        "requiredMovementPatternsPerWeek": ["HORIZONTAL_PULL", "VERTICAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 70
+      }
+    },
+    {
+      "id": "advanced-fat-loss-density-focus",
+      "title": "Advanced fat loss with dense sessions",
+      "tags": ["goal:fat_loss", "level:advanced", "constraint:duration", "source:nl", "suite:ci"],
+      "profile": {
+        "goalType": "FAT_LOSS",
+        "experienceLevel": "ADVANCED",
+        "daysPerWeek": 4,
+        "sessionDurationMin": 50,
+        "availableWeekdays": [1, 2, 4, 5],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BENCH", "CABLE", "RESISTANCE_BAND"]
+      },
+      "naturalLanguageRequest": "Conditioning-oriented strength, fast pace, keep workouts to 50 minutes.",
+      "expectations": {
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 60
+      }
+    },
+    {
+      "id": "beginner-strength-barbell-intro",
+      "title": "Beginner strength with barbell introduction",
+      "tags": ["goal:strength", "level:beginner", "equipment:barbell", "suite:ci"],
+      "profile": {
+        "goalType": "STRENGTH",
+        "experienceLevel": "BEGINNER",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 55,
+        "availableWeekdays": [1, 3, 5],
+        "equipment": ["BODYWEIGHT", "BARBELL", "BENCH", "DUMBBELL"]
+      },
+      "expectations": {
+        "requiredMovementPatternsPerWeek": ["SQUAT", "HINGE", "HORIZONTAL_PUSH", "HORIZONTAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 65
+      }
+    },
+    {
+      "id": "intermediate-general-lower-back-cautious",
+      "title": "Intermediate general fitness with lower-back constraints",
+      "tags": ["goal:general_fitness", "level:intermediate", "injury:lower-back", "source:nl"],
+      "profile": {
+        "goalType": "GENERAL_FITNESS",
+        "experienceLevel": "INTERMEDIATE",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 50,
+        "availableWeekdays": [2, 4, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BENCH", "CABLE"],
+        "injuryNotes": "Lower back irritation with heavy hinging and carries"
+      },
+      "naturalLanguageRequest": "Please avoid heavy hip hinges for now and keep things back-friendly.",
+      "expectations": {
+        "blockedMovementPatterns": ["HINGE", "CARRY"],
+        "minimumDistinctMovementPatternsPerWeek": 3,
+        "maxEstimatedDurationMin": 60
+      }
+    },
+    {
+      "id": "advanced-hypertrophy-upper-lower",
+      "title": "Advanced hypertrophy upper-lower split",
+      "tags": ["goal:muscle_gain", "level:advanced", "equipment:full-gym", "suite:ci"],
+      "profile": {
+        "goalType": "MUSCLE_GAIN",
+        "experienceLevel": "ADVANCED",
+        "daysPerWeek": 4,
+        "sessionDurationMin": 70,
+        "availableWeekdays": [1, 2, 4, 5],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BARBELL", "MACHINE", "CABLE", "BENCH", "PULLUP_BAR"]
+      },
+      "options": {
+        "weeksCount": 6
+      },
+      "expectations": {
+        "requiredMovementPatternsPerWeek": ["HORIZONTAL_PUSH", "HORIZONTAL_PULL", "VERTICAL_PUSH", "VERTICAL_PULL", "SQUAT", "HINGE"],
+        "minimumDistinctMovementPatternsPerWeek": 6,
+        "maxEstimatedDurationMin": 80
+      }
+    },
+    {
+      "id": "beginner-fat-loss-bodyweight-pullup",
+      "title": "Beginner fat loss with bodyweight and pull-up emphasis",
+      "tags": ["goal:fat_loss", "level:beginner", "equipment:bodyweight", "priority:pull", "source:nl"],
+      "profile": {
+        "goalType": "FAT_LOSS",
+        "experienceLevel": "BEGINNER",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 40,
+        "availableWeekdays": [1, 3, 6],
+        "equipment": ["BODYWEIGHT", "PULLUP_BAR", "RESISTANCE_BAND"]
+      },
+      "naturalLanguageRequest": "Bodyweight focused, keep it simple, emphasize pull-ups and core.",
+      "expectations": {
+        "requiredMovementPatternsPerWeek": ["VERTICAL_PULL", "CORE"],
+        "minimumDistinctMovementPatternsPerWeek": 3,
+        "maxEstimatedDurationMin": 50
+      }
+    },
+    {
+      "id": "intermediate-strength-elbow-friendly",
+      "title": "Intermediate strength with elbow-friendly pressing limits",
+      "tags": ["goal:strength", "level:intermediate", "injury:elbow", "source:nl"],
+      "profile": {
+        "goalType": "STRENGTH",
+        "experienceLevel": "INTERMEDIATE",
+        "daysPerWeek": 4,
+        "sessionDurationMin": 60,
+        "availableWeekdays": [1, 2, 4, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BARBELL", "BENCH", "CABLE"],
+        "injuryNotes": "Elbow pain with aggressive pressing"
+      },
+      "naturalLanguageRequest": "Avoid aggressive pressing for now, but I still want to train hard.",
+      "expectations": {
+        "blockedMovementPatterns": ["HORIZONTAL_PUSH", "VERTICAL_PUSH"],
+        "requiredMovementPatternsPerWeek": ["SQUAT", "HINGE", "HORIZONTAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 70
+      }
+    },
+    {
+      "id": "beginner-general-office-worker",
+      "title": "Beginner general fitness for short postural sessions",
+      "tags": ["goal:general_fitness", "level:beginner", "constraint:duration", "priority:core", "source:nl"],
+      "profile": {
+        "goalType": "GENERAL_FITNESS",
+        "experienceLevel": "BEGINNER",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 35,
+        "availableWeekdays": [2, 4, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "RESISTANCE_BAND"]
+      },
+      "naturalLanguageRequest": "Desk-job stiffness, want short balanced sessions with core and posture work.",
+      "expectations": {
+        "requiredMovementPatternsPerWeek": ["CORE", "HORIZONTAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 45
+      }
+    },
+    {
+      "id": "intermediate-muscle-gain-machine-friendly",
+      "title": "Intermediate muscle gain with stable machine and cable bias",
+      "tags": ["goal:muscle_gain", "level:intermediate", "equipment:machine", "constraint:avoid-barbell", "source:nl"],
+      "profile": {
+        "goalType": "MUSCLE_GAIN",
+        "experienceLevel": "INTERMEDIATE",
+        "daysPerWeek": 4,
+        "sessionDurationMin": 55,
+        "availableWeekdays": [1, 3, 5, 6],
+        "equipment": ["BODYWEIGHT", "MACHINE", "CABLE", "DUMBBELL", "BENCH"]
+      },
+      "naturalLanguageRequest": "Use stable machine and cable variations. No barbell lifts.",
+      "expectations": {
+        "blockedEquipment": ["BARBELL"],
+        "requiredMovementPatternsPerWeek": ["HORIZONTAL_PUSH", "HORIZONTAL_PULL", "VERTICAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 65
+      }
+    },
+    {
+      "id": "advanced-strength-six-day-high-frequency",
+      "title": "Advanced strength with six-day high-frequency training",
+      "tags": ["goal:strength", "level:advanced", "equipment:full-gym", "frequency:high"],
+      "profile": {
+        "goalType": "STRENGTH",
+        "experienceLevel": "ADVANCED",
+        "daysPerWeek": 6,
+        "sessionDurationMin": 60,
+        "availableWeekdays": [1, 2, 3, 4, 5, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BARBELL", "MACHINE", "CABLE", "BENCH", "PULLUP_BAR"]
+      },
+      "options": {
+        "weeksCount": 8
+      },
+      "expectations": {
+        "requiredMovementPatternsPerWeek": ["SQUAT", "HINGE", "HORIZONTAL_PUSH", "HORIZONTAL_PULL", "VERTICAL_PUSH", "VERTICAL_PULL", "LUNGE", "CORE"],
+        "minimumDistinctMovementPatternsPerWeek": 6,
+        "maxEstimatedDurationMin": 70
+      }
+    },
+    {
+      "id": "beginner-general-no-bench",
+      "title": "Beginner general fitness without bench access",
+      "tags": ["goal:general_fitness", "level:beginner", "constraint:no-bench", "source:nl"],
+      "profile": {
+        "goalType": "GENERAL_FITNESS",
+        "experienceLevel": "BEGINNER",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 45,
+        "availableWeekdays": [1, 4, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "RESISTANCE_BAND"]
+      },
+      "naturalLanguageRequest": "No bench available, prefer standing or floor-based exercises.",
+      "expectations": {
+        "blockedEquipment": ["BENCH"],
+        "requiredMovementPatternsPerWeek": ["CORE", "HORIZONTAL_PULL"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 55
+      }
+    },
+    {
+      "id": "intermediate-fat-loss-shoulder-safe-full-body",
+      "title": "Intermediate fat loss with shoulder-safe full-body sessions",
+      "tags": ["goal:fat_loss", "level:intermediate", "injury:shoulder", "constraint:duration", "source:nl"],
+      "profile": {
+        "goalType": "FAT_LOSS",
+        "experienceLevel": "INTERMEDIATE",
+        "daysPerWeek": 3,
+        "sessionDurationMin": 45,
+        "availableWeekdays": [2, 4, 6],
+        "equipment": ["BODYWEIGHT", "DUMBBELL", "BENCH", "CABLE"],
+        "injuryNotes": "Shoulder discomfort with overhead work"
+      },
+      "naturalLanguageRequest": "Full-body fat loss, avoid overhead pressing and keep pace high.",
+      "expectations": {
+        "blockedMovementPatterns": ["VERTICAL_PUSH"],
+        "minimumDistinctMovementPatternsPerWeek": 4,
+        "maxEstimatedDurationMin": 55
+      }
+    }
+  ]
+}

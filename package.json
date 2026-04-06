@@ -21,7 +21,11 @@
     "db:seed": "npm run exercise:build-seed && tsx prisma/seed.ts",
     "smoke:e2e": "tsx scripts/smoke-e2e.ts",
     "smoke:errors": "tsx scripts/smoke-errors.ts",
-    "eval:planning": "tsx scripts/eval-planning.ts"
+    "eval:planning": "tsx scripts/eval-planning.ts",
+    "eval:planning:ci": "EVAL_TAGS=suite:ci EVAL_DISABLE_LLM=true EVAL_ENFORCE_THRESHOLDS=true EVAL_MIN_DETERMINISTIC_SCHEMA_RATE=1 EVAL_MIN_FINAL_SCHEMA_RATE=1 EVAL_MIN_DETERMINISTIC_CONSTRAINT_RATE=0.75 EVAL_MIN_FINAL_CONSTRAINT_RATE=0.75 tsx scripts/eval-planning.ts",
+    "eval:planning:llm": "EVAL_TAGS=suite:llm EVAL_LLM_REQUEST_TIMEOUT_MS=45000 LLM_PLANNER_MAX_ALLOWED_EXERCISES=24 LLM_PLANNER_MAX_OUTPUT_TOKENS=3200 LLM_PLANNER_VERBOSITY=low tsx scripts/eval-planning.ts",
+    "eval:planning:llm:compact": "EVAL_TAGS=suite:llm EVAL_LLM_REQUEST_TIMEOUT_MS=45000 LLM_PLANNER_MAX_ALLOWED_EXERCISES=24 LLM_PLANNER_MAX_OUTPUT_TOKENS=3200 LLM_PLANNER_VERBOSITY=low LLM_PLANNER_COMPACT_WEEKS=true tsx scripts/eval-planning.ts",
+    "eval:planning:matrix": "tsx scripts/eval-planning-matrix.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.6.0",

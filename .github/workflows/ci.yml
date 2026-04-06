@@ -50,6 +50,16 @@ jobs:
       - name: Unit tests
         run: npm run test
 
+      - name: Planning benchmark (small)
+        run: npm run eval:planning:ci
+
+      - name: Upload planning benchmark artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: planning-benchmark
+          path: artifacts/eval
+
       - name: Typecheck
         run: npm run typecheck
 

@@ -240,4 +240,155 @@ describe("plan-hard-validator", () => {
     expect(repaired.changes.length).toBeGreaterThan(0);
     expect(issuesAfterRepair).toEqual([]);
   });
+
+  it("does not require impossible coverage patterns for the current equipment pool", () => {
+    const limitedPool = exercisePool.filter((item) => item.movementPattern !== "HINGE");
+    const output: PlanGenerationOutput = {
+      plan: {
+        name: "Feasible Coverage Plan",
+        goalType: "MUSCLE_GAIN",
+        experienceLevel: "BEGINNER",
+        startDate: "2026-03-16",
+        endDate: "2026-04-12",
+        weeksCount: 4,
+        generatorMode: "DETERMINISTIC",
+        weeks: Array.from({ length: 4 }).map((_, index) => ({
+          weekNumber: index + 1,
+          startDate: "2026-03-16",
+          endDate: "2026-03-22",
+          isDeload: false,
+          days: [
+            {
+              dayNumber: 1,
+              scheduledDate: "2026-03-16",
+              title: "Day A",
+              estimatedDurationMin: 45,
+              exercises: [
+                {
+                  orderIndex: 1,
+                  exerciseId: "squat",
+                  setsPlanned: 3,
+                  repsMin: 8,
+                  repsMax: 10,
+                  targetRpeMin: 6,
+                  targetRpeMax: 7,
+                  restSeconds: 90,
+                },
+                {
+                  orderIndex: 2,
+                  exerciseId: "row",
+                  setsPlanned: 3,
+                  repsMin: 8,
+                  repsMax: 12,
+                  targetRpeMin: 6,
+                  targetRpeMax: 7,
+                  restSeconds: 90,
+                },
+                {
+                  orderIndex: 3,
+                  exerciseId: "core",
+                  setsPlanned: 3,
+                  repsMin: 12,
+                  repsMax: 15,
+                  targetRpeMin: 6,
+                  targetRpeMax: 7,
+                  restSeconds: 60,
+                },
+              ],
+            },
+            {
+              dayNumber: 3,
+              scheduledDate: "2026-03-18",
+              title: "Day B",
+              estimatedDurationMin: 45,
+              exercises: [
+                {
+                  orderIndex: 1,
+                  exerciseId: "squat",
+                  setsPlanned: 3,
+                  repsMin: 8,
+                  repsMax: 10,
+                  targetRpeMin: 6,
+                  targetRpeMax: 7,
+                  restSeconds: 90,
+                },
+                {
+                  orderIndex: 2,
+                  exerciseId: "row",
+                  setsPlanned: 3,
+                  repsMin: 8,
+                  repsMax: 12,
+                  targetRpeMin: 6,
+                  targetRpeMax: 7,
+                  restSeconds: 90,
+                },
+                {
+                  orderIndex: 3,
+                  exerciseId: "core",
+                  setsPlanned: 3,
+                  repsMin: 12,
+                  repsMax: 15,
+                  targetRpeMin: 6,
+                  targetRpeMax: 7,
+                  restSeconds: 60,
+                },
+              ],
+            },
+            {
+              dayNumber: 5,
+              scheduledDate: "2026-03-20",
+              title: "Day C",
+              estimatedDurationMin: 45,
+              exercises: [
+                {
+                  orderIndex: 1,
+                  exerciseId: "squat",
+                  setsPlanned: 3,
+                  repsMin: 8,
+                  repsMax: 10,
+                  targetRpeMin: 6,
+                  targetRpeMax: 7,
+                  restSeconds: 90,
+                },
+                {
+                  orderIndex: 2,
+                  exerciseId: "row",
+                  setsPlanned: 3,
+                  repsMin: 8,
+                  repsMax: 12,
+                  targetRpeMin: 6,
+                  targetRpeMax: 7,
+                  restSeconds: 90,
+                },
+                {
+                  orderIndex: 3,
+                  exerciseId: "core",
+                  setsPlanned: 3,
+                  repsMin: 12,
+                  repsMax: 15,
+                  targetRpeMin: 6,
+                  targetRpeMax: 7,
+                  restSeconds: 60,
+                },
+              ],
+            },
+          ],
+        })),
+      },
+      generationMeta: {
+        engineVersion: "deterministic-test",
+        llmUsed: false,
+        warnings: [],
+        validationPassed: true,
+        fallbackUsed: false,
+        planningPath: "DETERMINISTIC",
+        repairsApplied: 0,
+        generationSummary: "test",
+      },
+    };
+
+    const issues = validateHardPlanConstraints(input, output, limitedPool);
+
+    expect(issues.some((item) => item.code === "MUSCLE_COVERAGE_IMBALANCE")).toBe(false);
+  });
 });

@@ -241,46 +241,79 @@ function pickExercise(params: {
   exercisePool: ExerciseCandidate[];
   warnings: string[];
 }): ExerciseCandidate {
-  const levelRank = rankExperience(params.experienceLevel);
+  const direct = findExerciseCandidate(params, params.pattern, true);
+  if (direct) {
+    return direct;
+  }
 
+  const difficultyFallback = findExerciseCandidate(params, params.pattern, false);
+  if (difficultyFallback) {
+    params.warnings.push(
+      `Pattern ${params.pattern} used fallback difficulty ${difficultyFallback.difficulty}.`,
+    );
+    return difficultyFallback;
+  }
+
+  for (const fallbackPattern of availabilityFallbackPriority(params.pattern)) {
+    if (params.blockedPatterns.has(fallbackPattern)) {
+      continue;
+    }
+
+    const fallbackExact = findExerciseCandidate(params, fallbackPattern, true);
+    if (fallbackExact) {
+      params.warnings.push(
+        `Pattern ${params.pattern} replaced with ${fallbackPattern} due to exercise pool availability.`,
+      );
+      return fallbackExact;
+    }
+
+    const fallbackAnyDifficulty = findExerciseCandidate(params, fallbackPattern, false);
+    if (fallbackAnyDifficulty) {
+      params.warnings.push(
+        `Pattern ${params.pattern} replaced with ${fallbackPattern} using fallback difficulty ${fallbackAnyDifficulty.difficulty}.`,
+      );
+      return fallbackAnyDifficulty;
+    }
+  }
+
+  throw new Error(`No available exercise for movement pattern ${params.pattern}.`);
+}
+
+function findExerciseCandidate(
+  params: {
+    pattern: MovementPattern;
+    patternIndex: number;
+    weekNumber: number;
+    dayIndex: number;
+    usedExerciseIds: Set<string>;
+    experienceLevel: ExperienceLevel;
+    allowedEquipment: EquipmentType[];
+    blockedPatterns: Set<MovementPattern>;
+    dislikedKeywords: string[];
+    exercisePool: ExerciseCandidate[];
+    warnings: string[];
+  },
+  pattern: MovementPattern,
+  enforceDifficulty: boolean,
+): ExerciseCandidate | null {
+  const levelRank = rankExperience(params.experienceLevel);
   const candidates = params.exercisePool.filter((exercise) => {
     const equipmentAllowed =
       params.allowedEquipment.includes(exercise.equipmentType) ||
       exercise.equipmentType === "BODYWEIGHT";
 
     return (
-      exercise.movementPattern === params.pattern &&
+      exercise.movementPattern === pattern &&
       equipmentAllowed &&
       !params.blockedPatterns.has(exercise.movementPattern) &&
       !isExerciseDisliked(exercise.name, params.dislikedKeywords) &&
-      rankExperience(exercise.difficulty) <= levelRank &&
+      (!enforceDifficulty || rankExperience(exercise.difficulty) <= levelRank) &&
       !params.usedExerciseIds.has(exercise.id)
     );
   });
 
   if (candidates.length === 0) {
-    const fallback = params.exercisePool.find((exercise) => {
-      const equipmentAllowed =
-        params.allowedEquipment.includes(exercise.equipmentType) ||
-        exercise.equipmentType === "BODYWEIGHT";
-
-      return (
-        exercise.movementPattern === params.pattern &&
-        equipmentAllowed &&
-        !params.blockedPatterns.has(exercise.movementPattern) &&
-        !isExerciseDisliked(exercise.name, params.dislikedKeywords) &&
-        !params.usedExerciseIds.has(exercise.id)
-      );
-    });
-
-    if (fallback) {
-      params.warnings.push(
-        `Pattern ${params.pattern} used fallback difficulty ${fallback.difficulty}.`,
-      );
-      return fallback;
-    }
-
-    throw new Error(`No available exercise for movement pattern ${params.pattern}.`);
+    return null;
   }
 
   const seed = params.weekNumber + params.dayIndex + params.patternIndex;
@@ -315,6 +348,30 @@ function resolveBlockedPattern(
 
   warnings.push(`Blocked pattern ${pattern} had no alternative. Fallback to CORE.`);
   return "CORE";
+}
+
+function availabilityFallbackPriority(pattern: MovementPattern): MovementPattern[] {
+  switch (pattern) {
+    case "CARRY":
+      return ["CORE", "LUNGE", "SQUAT", "HINGE", "HORIZONTAL_PULL"];
+    case "HINGE":
+      return ["SQUAT", "LUNGE", "HORIZONTAL_PULL", "CORE", "VERTICAL_PULL"];
+    case "LUNGE":
+      return ["SQUAT", "HINGE", "CARRY", "CORE"];
+    case "SQUAT":
+      return ["LUNGE", "HINGE", "CORE", "HORIZONTAL_PULL"];
+    case "HORIZONTAL_PUSH":
+      return ["VERTICAL_PUSH", "HORIZONTAL_PULL", "CORE"];
+    case "VERTICAL_PUSH":
+      return ["HORIZONTAL_PUSH", "HORIZONTAL_PULL", "CORE"];
+    case "HORIZONTAL_PULL":
+      return ["VERTICAL_PULL", "CORE", "HINGE"];
+    case "VERTICAL_PULL":
+      return ["HORIZONTAL_PULL", "CORE"];
+    case "CORE":
+    default:
+      return ["HORIZONTAL_PULL", "SQUAT", "LUNGE"];
+  }
 }
 
 function isExerciseDisliked(name: string, dislikedKeywords: string[]): boolean {

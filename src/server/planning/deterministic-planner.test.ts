@@ -140,6 +140,19 @@ describe("deterministic-planner", () => {
     ).toBe(true);
   });
 
+  it("falls back to a substitute pattern when the requested pattern is unavailable", () => {
+    const poolWithoutCarry = richPool.filter((item) => item.movementPattern !== "CARRY");
+
+    const result = generateDeterministicPlan(baseInput, poolWithoutCarry, "deterministic-test");
+
+    expect(
+      result.warnings.some((warning) =>
+        warning.includes("Pattern CARRY replaced with"),
+      ),
+    ).toBe(true);
+    expect(result.output.plan.weeks[0]?.days[2]?.exercises.length).toBeGreaterThan(0);
+  });
+
   it("throws for invalid input", () => {
     const invalidInput: PlanGenerationInput = {
       ...baseInput,

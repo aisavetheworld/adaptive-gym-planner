@@ -2,9 +2,11 @@ import { z } from "zod";
 import { EQUIPMENT_TYPES, type EquipmentType } from "../../planning/contracts";
 import type { GoalType, ExperienceLevel } from "../../planning/contracts";
 import type { MovementPattern } from "./planner-types";
-import { extractJsonObject, extractResponseText } from "./llm-response-utils";
-
-const OPENAI_RESPONSES_API = "https://api.openai.com/v1/responses";
+import { parseJsonResponseText } from "./llm-response-utils";
+import { getLlmProvider } from "../llm/provider-factory";
+import type { LlmProvider } from "../llm/provider-types";
+import { toStructuredOutputJsonSchema } from "../llm/structured-output";
+import { resolveCompatibleVerbosity } from "../llm/verbosity";
 
 const MOVEMENT_PATTERN_VALUES = [
   "SQUAT",
@@ -66,6 +68,8 @@ const EMPTY_CONSTRAINTS: StructuredPlanningConstraints = {
   notes: [],
 };
 
+const constraintJsonSchema = toStructuredOutputJsonSchema(constraintSchema);
+
 export async function parseNaturalLanguageConstraints(params: {
   requestText?: string;
   context: {
@@ -88,25 +92,51 @@ export async function parseNaturalLanguageConstraints(params: {
     };
   }
 
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) {
+  let provider: LlmProvider;
+  try {
+    provider = getLlmProvider();
+  } catch (error) {
     return {
       requested: true,
       parsed: false,
       constraints: null,
       appliedFields: 0,
-      warnings: ["Natural-language constraints skipped: OPENAI_API_KEY is not set."],
+      warnings: [
+        `Natural-language constraints skipped: ${toErrorText(error)}`,
+      ],
     };
   }
 
-  const model = process.env.OPENAI_CONSTRAINTS_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+  const providerConfig = provider.checkConfig();
+  if (!providerConfig.ok) {
+    return {
+      requested: true,
+      parsed: false,
+      constraints: null,
+      appliedFields: 0,
+      warnings: [
+        `Natural-language constraints skipped: ${
+          providerConfig.message ?? `LLM provider ${provider.name} is not configured.`
+        }`,
+      ],
+    };
+  }
+
+  const model =
+    process.env.LLM_CONSTRAINTS_MODEL?.trim() ||
+    process.env.OPENAI_CONSTRAINTS_MODEL?.trim() ||
+    process.env.LLM_MODEL?.trim() ||
+    process.env.OPENAI_MODEL?.trim() ||
+    "gpt-4o-mini";
   const timeoutMs = Number(process.env.LLM_CONSTRAINTS_TIMEOUT_MS ?? 10000);
+  const maxOutputTokens = Number(process.env.LLM_CONSTRAINTS_MAX_OUTPUT_TOKENS ?? 800);
 
   try {
     const rawConstraints = await requestConstraintParse({
-      apiKey,
+      provider,
       model,
       timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 10000,
+      maxOutputTokens: Number.isFinite(maxOutputTokens) ? maxOutputTokens : 800,
       requestText,
       context: params.context,
     });
@@ -230,9 +260,10 @@ export function countAppliedConstraintFields(constraints: StructuredPlanningCons
 }
 
 async function requestConstraintParse(params: {
-  apiKey: string;
+  provider: LlmProvider;
   model: string;
   timeoutMs: number;
+  maxOutputTokens: number;
   requestText: string;
   context: {
     goalType: GoalType;
@@ -243,51 +274,41 @@ async function requestConstraintParse(params: {
     injuryNotes?: string | null;
   };
 }): Promise<StructuredPlanningConstraints> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), params.timeoutMs);
-
-  try {
-    const response = await fetch(OPENAI_RESPONSES_API, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${params.apiKey}`,
+  const response = await params.provider.generateText({
+    model: params.model,
+    timeoutMs: params.timeoutMs,
+    maxOutputTokens: params.maxOutputTokens,
+    verbosity: resolveCompatibleVerbosity(
+      params.model,
+      process.env.LLM_CONSTRAINTS_VERBOSITY,
+    ),
+    responseFormat: {
+      type: "json_schema",
+      name: "structured_planning_constraints",
+      schema: constraintJsonSchema,
+      strict: true,
+    },
+    messages: [
+      {
+        role: "system",
+        content:
+          "Parse user training preferences into strict JSON constraints. Return JSON only. No markdown.",
       },
-      body: JSON.stringify({
-        model: params.model,
-        input: [
-          {
-            role: "system",
-            content:
-              "Parse user training preferences into strict JSON constraints. Return JSON only. No markdown.",
-          },
-          {
-            role: "user",
-            content: buildParserPrompt(params.requestText, params.context),
-          },
-        ],
-      }),
-      signal: controller.signal,
-    });
+      {
+        role: "user",
+        content: buildParserPrompt(params.requestText, params.context),
+      },
+    ],
+  });
 
-    if (!response.ok) {
-      throw new Error(`OpenAI API ${response.status}`);
-    }
-
-    const raw = (await response.json()) as Record<string, unknown>;
-    const text = extractResponseText(raw);
-    const jsonText = extractJsonObject(text);
-    const parsedJson = JSON.parse(jsonText);
-    const normalized = normalizeConstraints(parsedJson);
-    const strict = constraintSchema.safeParse(normalized);
-    if (!strict.success) {
-      throw new Error("Natural-language constraints do not match strict schema");
-    }
-
-    return strict.data;
-  } finally {
-    clearTimeout(timeout);
+  const parsedJson = parseJsonResponseText<unknown>(response.text);
+  const normalized = normalizeConstraints(parsedJson);
+  const strict = constraintSchema.safeParse(normalized);
+  if (!strict.success) {
+    throw new Error("Natural-language constraints do not match strict schema");
   }
+
+  return strict.data;
 }
 
 function buildParserPrompt(

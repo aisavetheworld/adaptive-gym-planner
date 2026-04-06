@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PlanGenerationInput, PlanGenerationOutput } from "../../planning/contracts";
-import { generatePlanWithLlmPrimary } from "./llm-primary-planner";
+import {
+  generatePlanWithLlmPrimary,
+  selectLlmPromptExercisePool,
+} from "./llm-primary-planner";
+
+let originalProvider: string | undefined;
+let originalMaxAllowedExercises: string | undefined;
+let originalPlannerVerbosity: string | undefined;
 
 const input: PlanGenerationInput = {
   userId: "user-llm",
@@ -44,6 +51,14 @@ const exercisePool = [
     movementPattern: "SQUAT" as const,
     equipmentType: "DUMBBELL" as const,
     difficulty: "BEGINNER" as const,
+    isCompound: true,
+  },
+  {
+    id: "deadlift",
+    name: "Deadlift",
+    movementPattern: "HINGE" as const,
+    equipmentType: "BARBELL" as const,
+    difficulty: "ADVANCED" as const,
     isCompound: true,
   },
 ];
@@ -97,6 +112,31 @@ const fallbackOutput: PlanGenerationOutput = {
 };
 
 describe("llm-primary-planner", () => {
+  beforeEach(() => {
+    originalProvider = process.env.LLM_PROVIDER;
+    originalMaxAllowedExercises = process.env.LLM_PLANNER_MAX_ALLOWED_EXERCISES;
+    originalPlannerVerbosity = process.env.LLM_PLANNER_VERBOSITY;
+    process.env.LLM_PROVIDER = "openai";
+  });
+
+  afterEach(() => {
+    if (originalProvider == null) {
+      delete process.env.LLM_PROVIDER;
+    } else {
+      process.env.LLM_PROVIDER = originalProvider;
+    }
+    if (originalMaxAllowedExercises == null) {
+      delete process.env.LLM_PLANNER_MAX_ALLOWED_EXERCISES;
+    } else {
+      process.env.LLM_PLANNER_MAX_ALLOWED_EXERCISES = originalMaxAllowedExercises;
+    }
+    if (originalPlannerVerbosity == null) {
+      delete process.env.LLM_PLANNER_VERBOSITY;
+    } else {
+      process.env.LLM_PLANNER_VERBOSITY = originalPlannerVerbosity;
+    }
+  });
+
   it("throws when OPENAI_API_KEY is missing", async () => {
     const originalApiKey = process.env.OPENAI_API_KEY;
     delete process.env.OPENAI_API_KEY;
@@ -118,12 +158,15 @@ describe("llm-primary-planner", () => {
     const originalApiKey = process.env.OPENAI_API_KEY;
     const originalModel = process.env.OPENAI_MODEL;
     const originalFetch = global.fetch;
+    let requestBody: Record<string, unknown> | null = null;
 
     process.env.OPENAI_API_KEY = "test-key";
     process.env.OPENAI_MODEL = "test-model";
+    process.env.LLM_PLANNER_VERBOSITY = "low";
 
-    global.fetch = (async () =>
-      ({
+    global.fetch = (async (_input, init) => {
+      requestBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return {
         ok: true,
         json: async () => ({
           output_text: JSON.stringify({
@@ -234,10 +277,12 @@ describe("llm-primary-planner", () => {
             ],
           }),
         }),
-      }) as Response) as typeof fetch;
+      } as Response;
+    }) as typeof fetch;
 
     try {
       const result = await generatePlanWithLlmPrimary(input, exercisePool, fallbackOutput);
+      const textConfig = (requestBody?.["text"] ?? null) as Record<string, unknown> | null;
 
       expect(result.plan.generatorMode).toBe("HYBRID");
       expect(result.generationMeta.llmUsed).toBe(true);
@@ -246,6 +291,17 @@ describe("llm-primary-planner", () => {
       expect(result.plan.weeks[0]?.days.map((day) => day.dayNumber)).toEqual([1, 3, 5]);
       expect(result.plan.weeks[0]?.days[0]?.title).toBe("LLM Day A");
       expect(result.plan.weeks[0]?.days[0]?.exercises[0]?.exerciseId).toBe("bench");
+      expect(textConfig).toEqual(
+        expect.objectContaining({
+          verbosity: "low",
+          format: expect.objectContaining({
+            type: "json_schema",
+            name: "training_plan_payload",
+            strict: true,
+          }),
+        }),
+      );
+      expect(requestBody?.["max_output_tokens"]).toBe(3600);
     } finally {
       global.fetch = originalFetch;
       if (originalApiKey == null) {
@@ -259,6 +315,16 @@ describe("llm-primary-planner", () => {
         process.env.OPENAI_MODEL = originalModel;
       }
     }
+  });
+
+  it("builds a compact allowed-exercise pool for prompt routing", () => {
+    process.env.LLM_PLANNER_MAX_ALLOWED_EXERCISES = "2";
+
+    const selected = selectLlmPromptExercisePool(input, exercisePool, fallbackOutput);
+
+    expect(selected.map((item) => item.id)).not.toContain("deadlift");
+    expect(selected.length).toBeLessThanOrEqual(3);
+    expect(selected.some((item) => item.id === "bench")).toBe(true);
   });
 
   it("throws when llm response is not valid json object", async () => {
