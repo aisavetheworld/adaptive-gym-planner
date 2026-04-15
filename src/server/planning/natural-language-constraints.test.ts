@@ -1,11 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   mergeStructuredConstraints,
   parseNaturalLanguageConstraints,
   readStructuredConstraints,
 } from "./natural-language-constraints";
 
+let originalProvider: string | undefined;
+
 describe("natural-language-constraints", () => {
+  beforeEach(() => {
+    originalProvider = process.env.LLM_PROVIDER;
+    process.env.LLM_PROVIDER = "openai";
+  });
+
+  afterEach(() => {
+    if (originalProvider == null) {
+      delete process.env.LLM_PROVIDER;
+    } else {
+      process.env.LLM_PROVIDER = originalProvider;
+    }
+  });
+
   it("skips parsing when request text is empty", async () => {
     const result = await parseNaturalLanguageConstraints({
       requestText: "   ",
@@ -26,10 +41,12 @@ describe("natural-language-constraints", () => {
   it("parses strict structured constraints from llm json", async () => {
     const originalApiKey = process.env.OPENAI_API_KEY;
     const originalFetch = global.fetch;
+    let requestBody: Record<string, unknown> | null = null;
 
     process.env.OPENAI_API_KEY = "test-key";
-    global.fetch = (async () =>
-      ({
+    global.fetch = (async (_input, init) => {
+      requestBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return {
         ok: true,
         json: async () => ({
           output_text: JSON.stringify({
@@ -44,7 +61,8 @@ describe("natural-language-constraints", () => {
             notes: ["keep setup simple"],
           }),
         }),
-      }) as Response) as typeof fetch;
+      } as Response;
+    }) as typeof fetch;
 
     try {
       const result = await parseNaturalLanguageConstraints({
@@ -58,12 +76,23 @@ describe("natural-language-constraints", () => {
           injuryNotes: null,
         },
       });
+      const textConfig = (requestBody?.["text"] ?? null) as Record<string, unknown> | null;
 
       expect(result.requested).toBe(true);
       expect(result.parsed).toBe(true);
       expect(result.constraints?.blockedMovementPatterns).toEqual(["SQUAT", "LUNGE"]);
       expect(result.constraints?.avoidEquipment).toEqual(["BARBELL"]);
       expect(result.appliedFields).toBeGreaterThan(0);
+      expect(textConfig).toEqual(
+        expect.objectContaining({
+          format: expect.objectContaining({
+            type: "json_schema",
+            name: "structured_planning_constraints",
+            strict: true,
+          }),
+        }),
+      );
+      expect(requestBody?.["max_output_tokens"]).toBe(800);
     } finally {
       global.fetch = originalFetch;
       if (originalApiKey == null) {
@@ -112,6 +141,26 @@ describe("natural-language-constraints", () => {
         process.env.OPENAI_API_KEY = originalApiKey;
       }
     }
+  });
+
+  it("skips parsing when provider is unsupported", async () => {
+    process.env.LLM_PROVIDER = "ollama";
+
+    const result = await parseNaturalLanguageConstraints({
+      requestText: "Prefer low-impact training",
+      context: {
+        goalType: "GENERAL_FITNESS",
+        experienceLevel: "BEGINNER",
+        daysPerWeek: 3,
+        sessionDurationMin: 45,
+        equipment: ["BODYWEIGHT", "DUMBBELL"],
+      },
+    });
+
+    expect(result.requested).toBe(true);
+    expect(result.parsed).toBe(false);
+    expect(result.constraints).toBeNull();
+    expect(result.warnings.join(" ")).toContain("Unsupported LLM provider");
   });
 
   it("merges parsed constraints with existing structured constraints", () => {

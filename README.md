@@ -27,6 +27,8 @@ flowchart LR
   H --> W[Workout Log Service]
   H --> R[Recovery + Readiness Service]
   H --> A[Week Adaptation Service]
+  H --> LLM[LLM Provider Layer]
+  LLM --> OA[OpenAI Provider]
   P --> DB[(PostgreSQL via Prisma)]
   W --> DB
   R --> DB
@@ -67,6 +69,23 @@ Current MVP supports both paths:
 
 This keeps the product reliable, testable, and portfolio-friendly.
 
+## LLM Provider Abstraction
+
+LLM calls are routed through a provider interface so planning code is not coupled to a single vendor API.
+
+- Default provider: `openai`
+- Provider selection: `LLM_PROVIDER` env (defaults to `openai`)
+- Current implementation: OpenAI provider only
+- Future providers (for example Ollama/vLLM) can be added by implementing the same provider contract
+- Structured output requests use the same provider interface, so planner/parser logic stays vendor-agnostic
+
+This refactor is additive only: validation, repair, fallback, and persisted output behavior stay unchanged.
+
+Runtime diagnostics endpoint:
+
+- `GET /api/health/llm` returns provider selection + config health without exposing secrets.
+- `status` is `ok` when provider config passes and `degraded` when misconfigured/unsupported.
+
 ## LLM-First Planner Pipeline
 
 When `enableLlmEnhancement=true`, generation uses this flow:
@@ -96,12 +115,14 @@ Every generated draft returns transparent metadata:
 Free text (preferences/dislikes/injury/style/constraints) is parsed before planning:
 
 1. User enters `naturalLanguageRequest`.
-2. LLM parser maps text into strict JSON constraint schema.
+2. LLM parser maps text into strict JSON constraint schema via provider-level structured output.
 3. Parsed JSON is validated with Zod (`strict()`).
 4. Valid parsed constraints are merged safely into `profileSnapshot.constraints`.
 5. Planner consumes merged constraints; parse failure does not block generation (warning + continue).
 6. UI surfaces parse status plus parsed structured constraints payload for transparency.
 7. Hard deterministic validation and repair/fallback pipeline still gate final persistence.
+
+Planner generation uses the same structured-output path. For benchmark runs, the planner can also deterministically narrow its prompt-side exercise candidate pool to reduce timeout risk while keeping the persisted schema unchanged.
 
 ## Quickstart
 
@@ -115,8 +136,9 @@ Free text (preferences/dislikes/injury/style/constraints) is parsed before plann
 1. Copy `.env.example` to `.env`
 2. Set `DATABASE_URL` (and optionally `DIRECT_URL`)
 3. Validate DB env and network reachability: `npm run db:check-env`
-4. Optional: set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) to enable LLM-led generation
-   - Default model is `gpt-4o-mini` when `OPENAI_MODEL` is not set
+4. Optional: set `OPENAI_API_KEY` and provider/model config to enable LLM-led generation
+   - `LLM_PROVIDER` defaults to `openai`
+   - Default model is `gpt-4o-mini` when `LLM_MODEL` / `OPENAI_MODEL` are not set
 5. Install dependencies: `npm install`
 6. Apply schema:
    - `npm run prisma:migrate -- --name init`
@@ -196,6 +218,8 @@ Planned next captures:
 
 ## API Surface (MVP)
 
+- `GET /api/health`
+- `GET /api/health/llm`
 - `GET/PUT /api/v1/me/profile`
 - `GET /api/v1/dashboard/summary`
 - `POST /api/v1/plans/generate`
@@ -233,13 +257,110 @@ Run:
 npm run eval:planning
 ```
 
-What it reports (implementation-focused MVP metrics):
+CI-sized benchmark:
+
+```bash
+npm run eval:planning:ci
+```
+
+LLM-focused small benchmark:
+
+```bash
+npm run eval:planning:llm
+```
+
+Matrix benchmark:
+
+```bash
+npm run eval:planning:matrix
+```
+
+Compact-week LLM benchmark:
+
+```bash
+npm run eval:planning:llm:compact
+```
+
+Benchmark dataset:
+- `data/eval/planning-cases.v1.json`
+- 20 curated profile/constraint cases across goal types, experience levels, equipment envelopes, injury constraints, and natural-language requests
+- tagged suites include `suite:ci` and `suite:llm`
+
+Benchmark suites:
+
+| Suite | Command | Purpose |
+| --- | --- | --- |
+| `deterministic_ci` | `npm run eval:planning:ci` | Fast deterministic guardrail suite for CI thresholds |
+| `llm_smoke` | `npm run eval:planning:llm` | Full LLM-first raw/repair/final benchmark on a small curated subset |
+| `llm_compact` | `npm run eval:planning:llm:compact` | Lower-latency compact-week experiment to compare quality vs runtime tradeoffs |
+| `matrix` | `npm run eval:planning:matrix` | Runs the suite matrix and writes suite-level summary artifacts |
+
+Example local matrix snapshot (`artifacts/eval/latest-matrix.json`, 2026-04-06):
+
+| Suite | Deterministic | LLM raw | Final persisted | Fallback | Repair | Avg LLM raw ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `deterministic_ci` | 100.0% | n/a | 100.0% | n/a | n/a | n/a |
+| `llm_smoke` | 100.0% | 33.3% | 100.0% | 0.0% | 33.3% | 37751.33 |
+| `llm_compact` | 66.7% | 0.0% | 100.0% | 0.0% | 66.7% | 15567.67 |
+
+What it reports:
 - schema valid rate
 - constraint satisfaction rate
 - repair rate
 - fallback rate
+- parse success rate for natural-language constraints
+- deterministic vs LLM-first raw vs final persisted comparison
+- suite-level matrix comparison across deterministic and LLM-focused benchmark runs
+- tag-level breakdown by case family
+- failure category breakdown (`schema_invalid`, `hard_constraints`, `generation_error`, etc.)
+- issue code frequency by path
+- average latency by parse / deterministic / LLM raw / total case
+- optional threshold pass/fail summary
 
-Comparison is done across deterministic baseline, LLM-first raw output, and final repaired/fallback pipeline outcome.
+Artifacts written on each run:
+- `artifacts/eval/latest-summary.json`
+- `artifacts/eval/latest-per-case.csv`
+- `artifacts/eval/latest-report.md`
+- `artifacts/eval/latest-matrix.json`
+- `artifacts/eval/latest-matrix-report.md`
+- `artifacts/eval/matrix/*`
+
+How to read the benchmark:
+- `llmFirstRaw` shows model output quality before repair/fallback
+- `finalPersisted` shows what survives validation and would actually be stored
+- `llm_smoke` is the default LLM benchmark to optimize for correctness first
+- `llm_compact` is an explicit latency experiment, not the default product path
+
+Useful filters:
+
+```bash
+EVAL_CASE_LIMIT=5 npm run eval:planning
+EVAL_TAGS=injury:shoulder npm run eval:planning
+EVAL_CASE_IDS=beginner-strength-barbell-intro,intermediate-strength-shoulder-safe npm run eval:planning
+```
+
+The benchmark reads from the checked-in normalized exercise seed file, so it does not require a live database connection.
+CI runs a smaller benchmark sample and uploads `artifacts/eval/` as a workflow artifact for inspection.
+
+Useful benchmark env flags:
+- `EVAL_DISABLE_LLM=true`
+- `EVAL_LLM_REQUEST_TIMEOUT_MS=45000`
+- `EVAL_ENFORCE_THRESHOLDS=true`
+- `EVAL_MIN_DETERMINISTIC_CONSTRAINT_RATE=0.75`
+- `EVAL_MIN_FINAL_CONSTRAINT_RATE=0.75`
+- `EVAL_MAX_FALLBACK_RATE=0.25`
+- `EVAL_MAX_LLM_GENERATION_ERROR_RATE=0.25`
+- `LLM_PLANNER_MAX_ALLOWED_EXERCISES=24`
+- `LLM_PLANNER_MAX_OUTPUT_TOKENS=3200`
+- `LLM_PLANNER_VERBOSITY=low`
+- `LLM_PLANNER_COMPACT_WEEKS=true`
+- `LLM_PLANNER_RETRY_MAX_OUTPUT_TOKENS=2200`
+- `LLM_PLANNER_RETRY_MAX_ALLOWED_EXERCISES=12`
+
+If local LLM benchmark runs show `generation_error` with runtime category `timeout`, prefer `EVAL_LLM_REQUEST_TIMEOUT_MS` rather than changing app runtime defaults globally.
+
+Publish / PR guidance:
+- suggested commit and PR structure: [docs/github-publish-plan.md](/Users/young/Documents/MY%20projects/adaptive-gym-planner/docs/github-publish-plan.md)
 
 ## Notes
 

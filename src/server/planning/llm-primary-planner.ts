@@ -7,17 +7,20 @@ import {
 } from "../../planning/contracts";
 import type { ExerciseCandidate } from "./planner-types";
 import type { HardValidationIssue } from "./plan-hard-validator";
-import { extractJsonObject, extractResponseText } from "./llm-response-utils";
+import { parseJsonResponseText } from "./llm-response-utils";
 import { readStructuredConstraints } from "./natural-language-constraints";
-
-const OPENAI_RESPONSES_API = "https://api.openai.com/v1/responses";
+import { getLlmProvider } from "../llm/provider-factory";
+import type { LlmProvider } from "../llm/provider-types";
+import {
+  stripNullsFromStructuredOutput,
+  toStructuredOutputJsonSchema,
+} from "../llm/structured-output";
+import { resolveCompatibleVerbosity } from "../llm/verbosity";
 
 const llmOutputSchema = z.object({
   weeks: z.array(
     z.object({
       weekNumber: z.number().int().min(1).max(12),
-      isDeload: z.boolean().optional(),
-      focus: z.string().trim().min(1).max(140).optional(),
       days: z.array(
         z.object({
           title: z.string().trim().min(1).max(90),
@@ -31,8 +34,6 @@ const llmOutputSchema = z.object({
                 targetRpeMin: z.number().min(5).max(10),
                 targetRpeMax: z.number().min(5).max(10),
                 restSeconds: z.number().int().min(30).max(360),
-                substitutionGroup: z.string().trim().min(1).max(60).optional(),
-                notes: z.string().trim().min(1).max(220).optional(),
               }),
             )
             .min(3)
@@ -41,10 +42,16 @@ const llmOutputSchema = z.object({
       ),
     }),
   ),
-  warnings: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
 });
 
 type LlmPrimaryPayload = z.infer<typeof llmOutputSchema>;
+
+const llmOutputJsonSchema = toStructuredOutputJsonSchema(llmOutputSchema);
+const EXPERIENCE_RANK = {
+  BEGINNER: 1,
+  INTERMEDIATE: 2,
+  ADVANCED: 3,
+} as const;
 
 export async function generatePlanWithLlmPrimary(
   input: PlanGenerationInput,
@@ -54,20 +61,27 @@ export async function generatePlanWithLlmPrimary(
     repairIssues?: HardValidationIssue[];
   } = {},
 ): Promise<PlanGenerationOutput> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error("OPENAI_API_KEY is not set");
+  const provider = getLlmProvider();
+  const providerConfig = provider.checkConfig();
+  if (!providerConfig.ok) {
+    throw new Error(providerConfig.message ?? `LLM provider ${provider.name} is not configured`);
   }
 
-  const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+  const model =
+    process.env.LLM_MODEL?.trim() ||
+    process.env.OPENAI_MODEL?.trim() ||
+    "gpt-4o-mini";
   const timeoutMs = Number(process.env.LLM_REQUEST_TIMEOUT_MS ?? 12000);
+  const maxOutputTokens = Number(process.env.LLM_PLANNER_MAX_OUTPUT_TOKENS ?? 3600);
 
   const payload = await requestLlmPlan({
-    apiKey,
+    provider,
     model,
     timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 12000,
+    maxOutputTokens: Number.isFinite(maxOutputTokens) ? maxOutputTokens : 3600,
     input,
     exercisePool,
+    fallbackOutput,
     repairIssues: options.repairIssues,
   });
 
@@ -81,127 +95,84 @@ export async function generatePlanWithLlmPrimary(
 }
 
 async function requestLlmPlan(params: {
-  apiKey: string;
+  provider: LlmProvider;
   model: string;
   timeoutMs: number;
+  maxOutputTokens: number;
   input: PlanGenerationInput;
   exercisePool: ExerciseCandidate[];
+  fallbackOutput: PlanGenerationOutput;
   repairIssues?: HardValidationIssue[];
 }): Promise<LlmPrimaryPayload> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), params.timeoutMs);
-
   try {
-    const response = await fetch(OPENAI_RESPONSES_API, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${params.apiKey}`,
+    return await requestLlmPlanAttempt({
+      ...params,
+      promptOptions: {
+        compactWeeks: readBooleanEnv("LLM_PLANNER_COMPACT_WEEKS"),
       },
-      body: JSON.stringify({
-        model: params.model,
-        input: [
-          {
-            role: "system",
-            content:
-              "You are a strict training planner. Return valid JSON only. No markdown. No prose outside JSON.",
-          },
-          {
-            role: "user",
-            content: buildPrompt(params.input, params.exercisePool, params.repairIssues),
-          },
-        ],
-      }),
-      signal: controller.signal,
     });
-
-    if (!response.ok) {
-      throw new Error(`OpenAI API ${response.status}`);
+  } catch (error) {
+    if (!isTimeoutError(error)) {
+      throw error;
     }
 
-    const raw = (await response.json()) as Record<string, unknown>;
-    const text = extractResponseText(raw);
-    const jsonText = extractJsonObject(text);
-    const parsed = llmOutputSchema.safeParse(JSON.parse(jsonText));
-
-    if (!parsed.success) {
-      throw new Error("Invalid LLM primary output schema");
-    }
-
-    return parsed.data;
-  } finally {
-    clearTimeout(timeout);
+    return requestLlmPlanAttempt({
+      ...params,
+      maxOutputTokens: readOptionalPositiveIntEnv("LLM_PLANNER_RETRY_MAX_OUTPUT_TOKENS") ?? 2200,
+      promptOptions: {
+        compactWeeks: true,
+        poolLimit: readOptionalPositiveIntEnv("LLM_PLANNER_RETRY_MAX_ALLOWED_EXERCISES") ?? 12,
+      },
+    });
   }
 }
 
-function buildPrompt(
+export function buildLlmPrimaryPrompt(
   input: PlanGenerationInput,
   exercisePool: ExerciseCandidate[],
+  fallbackOutput: PlanGenerationOutput,
   repairIssues?: HardValidationIssue[],
+  promptOptions: {
+    compactWeeks?: boolean;
+  } = {},
 ): string {
   const structuredConstraints = readStructuredConstraints(input.profileSnapshot.constraints);
-  const compactPool = exercisePool.map((item) => ({
-    id: item.id,
-    name: item.name,
-    movementPattern: item.movementPattern,
-    equipmentType: item.equipmentType,
-    difficulty: item.difficulty,
-    isCompound: item.isCompound,
-  }));
+  const blueprint = buildSessionBlueprint(input, fallbackOutput);
+  const anchorExerciseIds = Array.from(
+    new Set(
+      fallbackOutput.plan.weeks[0]?.days.flatMap((day) =>
+        day.exercises.map((exercise) => exercise.exerciseId),
+      ) ?? [],
+    ),
+  );
 
   const repairHint =
     repairIssues && repairIssues.length > 0
       ? [
           "",
-          "Previous attempt failed these hard constraints. Fix all of them:",
+          "repair_issues:",
           JSON.stringify(
             repairIssues.map((item) => ({ code: item.code, message: item.message })),
-            null,
-            2,
           ),
         ]
       : [];
 
   return [
-    "Generate a full multi-week training plan from scratch.",
-    "This is LLM-primary generation, not a note enhancer.",
-    "Use ONLY exerciseId values from allowed_exercises.",
-    "Do not output exercise names in plan body, only exerciseId.",
-    "For each week include days and exercises with complete prescriptions.",
-    "Reps/rpe must be realistic and internally consistent.",
-    "Do not include markdown.",
+    "Generate a full multi-week training plan.",
+    "Use only exerciseId values from allowed_exercises.",
+    "Do not output exercise names inside the plan payload.",
+    "All days need realistic prescriptions and must fit the provided profile constraints.",
+    "Prefer anchor_exercise_ids when they fit, but you may choose any allowed exerciseId.",
+    "Keep titles concise.",
+    ...(promptOptions.compactWeeks
+      ? [
+          "Compact output mode is enabled.",
+          "You may return only week 1 when later weeks follow the same structure.",
+          "Missing weeks will be completed downstream.",
+        ]
+      : []),
     "",
-    "Return JSON object shape:",
-    "{",
-    '  "weeks": [',
-    "    {",
-    '      "weekNumber": number,',
-    '      "isDeload": boolean,',
-    '      "focus": string,',
-    '      "days": [',
-    "        {",
-    '          "title": string,',
-    '          "exercises": [',
-    "            {",
-    '              "exerciseId": string,',
-    '              "setsPlanned": number,',
-    '              "repsMin": number,',
-    '              "repsMax": number,',
-    '              "targetRpeMin": number,',
-    '              "targetRpeMax": number,',
-    '              "restSeconds": number,',
-    '              "substitutionGroup": string (optional),',
-    '              "notes": string (optional)',
-    "            }",
-    "          ]",
-    "        }",
-    "      ]",
-    "    }",
-    "  ],",
-    '  "warnings": [string] (optional)',
-    "}",
-    "",
-    "constraints:",
+    "planning_context:",
     JSON.stringify(
       {
         goalType: input.profileSnapshot.goalType,
@@ -215,14 +186,95 @@ function buildPrompt(
         naturalLanguageRequest: input.options.naturalLanguageRequest ?? null,
         structuredConstraints,
       },
-      null,
-      2,
     ),
     "",
+    "session_blueprint:",
+    JSON.stringify(blueprint),
+    "",
+    "anchor_exercise_ids:",
+    JSON.stringify(anchorExerciseIds),
+    "",
     "allowed_exercises:",
-    JSON.stringify(compactPool, null, 2),
+    ...formatPromptExerciseLines(exercisePool),
     ...repairHint,
   ].join("\n");
+}
+
+export function selectLlmPromptExercisePool(
+  input: PlanGenerationInput,
+  exercisePool: ExerciseCandidate[],
+  fallbackOutput: PlanGenerationOutput,
+  maxExercisesOverride?: number,
+): ExerciseCandidate[] {
+  const structuredConstraints = readStructuredConstraints(input.profileSnapshot.constraints);
+  const blockedPatterns = new Set(structuredConstraints.blockedMovementPatterns);
+  const avoidEquipment = new Set(structuredConstraints.avoidEquipment);
+  const preferredPatterns = new Set(structuredConstraints.preferredMovementPatterns);
+  const fallbackExerciseIds = new Set(
+    fallbackOutput.plan.weeks.flatMap((week) =>
+      week.days.flatMap((day) => day.exercises.map((exercise) => exercise.exerciseId)),
+    ),
+  );
+  const allowedEquipment = new Set(
+    input.profileSnapshot.equipment.filter((item) => !avoidEquipment.has(item)),
+  );
+  const difficultyLimit = EXPERIENCE_RANK[input.profileSnapshot.experienceLevel];
+  const maxExercises =
+    maxExercisesOverride ?? readOptionalPositiveIntEnv("LLM_PLANNER_MAX_ALLOWED_EXERCISES");
+
+  const allowed = exercisePool.filter((item) => {
+    if (blockedPatterns.has(item.movementPattern)) {
+      return false;
+    }
+    if (avoidEquipment.has(item.equipmentType)) {
+      return false;
+    }
+    if (allowedEquipment.size > 0 && !allowedEquipment.has(item.equipmentType)) {
+      return false;
+    }
+    return true;
+  });
+
+  const source = allowed.length > 0 ? allowed : exercisePool;
+  const scored = source
+    .map((item) => ({
+      item,
+      score: scorePromptExerciseCandidate(item, {
+        difficultyLimit,
+        fallbackExerciseIds,
+        preferredPatterns,
+      }),
+    }))
+    .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
+
+  const selected = new Map<string, ExerciseCandidate>();
+
+  for (const entry of scored) {
+    if (fallbackExerciseIds.has(entry.item.id)) {
+      selected.set(entry.item.id, entry.item);
+    }
+  }
+
+  const patterns = Array.from(new Set(scored.map((entry) => entry.item.movementPattern))).sort(
+    (a, b) => a.localeCompare(b),
+  );
+  for (const pattern of patterns) {
+    const next = scored.find((entry) => entry.item.movementPattern === pattern);
+    if (next) {
+      selected.set(next.item.id, next.item);
+    }
+  }
+
+  for (const entry of scored) {
+    if (maxExercises != null && selected.size >= maxExercises) {
+      break;
+    }
+    selected.set(entry.item.id, entry.item);
+  }
+
+  return Array.from(selected.values()).sort(
+    (a, b) => a.movementPattern.localeCompare(b.movementPattern) || a.name.localeCompare(b.name),
+  );
 }
 
 function normalizePayloadToPlanOutput(
@@ -271,7 +323,7 @@ function normalizePayloadToPlanOutput(
       endDate: formatDate(weekEnd),
       // Keep deterministic deload cadence for predictable progression.
       isDeload: fallbackWeek?.isDeload ?? false,
-      focus: llmWeek?.focus || fallbackWeek?.focus,
+      focus: fallbackWeek?.focus,
       days,
     };
   });
@@ -288,10 +340,10 @@ function normalizePayloadToPlanOutput(
       weeks,
     },
     generationMeta: {
-      engineVersion: "llm-primary-v1",
+      engineVersion: "llm-primary-v2",
       llmUsed: true,
       llmModel: model,
-      warnings: payload.warnings ?? [],
+      warnings: [],
       validationPassed: true,
       fallbackUsed: false,
       planningPath: "LLM_FIRST",
@@ -327,8 +379,8 @@ function normalizeExercises(params: {
             targetRpeMin,
             targetRpeMax,
             restSeconds: clampInt(item.restSeconds, 30, 360),
-            substitutionGroup: item.substitutionGroup || candidate.movementPattern,
-            notes: item.notes || candidate.name,
+            substitutionGroup: candidate.movementPattern,
+            notes: candidate.name,
           };
         })
       : params.fallbackExercises;
@@ -337,6 +389,158 @@ function normalizeExercises(params: {
     ...item,
     orderIndex: index + 1,
   }));
+}
+
+function buildSessionBlueprint(
+  input: PlanGenerationInput,
+  fallbackOutput: PlanGenerationOutput,
+): {
+  weekdays: number[];
+  weeksCount: number;
+  dayTemplates: Array<{ dayNumber: number; title: string; targetExerciseCount: number }>;
+} {
+  const fallbackWeek = fallbackOutput.plan.weeks[0];
+  const weekdays = [...input.profileSnapshot.availableWeekdays].sort((a, b) => a - b);
+
+  return {
+    weekdays,
+    weeksCount: input.options.weeksCount,
+    dayTemplates: weekdays.map((dayNumber, index) => ({
+      dayNumber,
+      title: fallbackWeek?.days[index]?.title ?? `Session ${index + 1}`,
+      targetExerciseCount: fallbackWeek?.days[index]?.exercises.length ?? 4,
+    })),
+  };
+}
+
+function formatPromptExerciseLines(exercisePool: ExerciseCandidate[]): string[] {
+  return exercisePool.map(
+    (item) =>
+      `- ${item.id}|${item.name}|${item.movementPattern}|${item.equipmentType}|${item.difficulty}|${item.isCompound ? "compound" : "isolation"}`,
+  );
+}
+
+async function requestLlmPlanAttempt(params: {
+  provider: LlmProvider;
+  model: string;
+  timeoutMs: number;
+  maxOutputTokens: number;
+  input: PlanGenerationInput;
+  exercisePool: ExerciseCandidate[];
+  fallbackOutput: PlanGenerationOutput;
+  repairIssues?: HardValidationIssue[];
+  promptOptions: {
+    compactWeeks: boolean;
+    poolLimit?: number | null;
+  };
+}): Promise<LlmPrimaryPayload> {
+  const promptPool = selectLlmPromptExercisePool(
+    params.input,
+    params.exercisePool,
+    params.fallbackOutput,
+    params.promptOptions.poolLimit ?? undefined,
+  );
+  const response = await params.provider.generateText({
+    model: params.model,
+    timeoutMs: params.timeoutMs,
+    maxOutputTokens: params.maxOutputTokens,
+    verbosity: readPlannerVerbosity(params.model),
+    responseFormat: {
+      type: "json_schema",
+      name: "training_plan_payload",
+      schema: llmOutputJsonSchema,
+      strict: true,
+    },
+    messages: [
+      {
+        role: "system",
+        content:
+          "You are a strict training planner. Return valid JSON only. No markdown. No prose outside JSON.",
+      },
+      {
+        role: "user",
+        content: buildLlmPrimaryPrompt(
+          params.input,
+          promptPool,
+          params.fallbackOutput,
+          params.repairIssues,
+          {
+            compactWeeks: params.promptOptions.compactWeeks,
+          },
+        ),
+      },
+    ],
+  });
+  const parsed = llmOutputSchema.safeParse(
+    stripNullsFromStructuredOutput(parseJsonResponseText<unknown>(response.text)),
+  );
+
+  if (!parsed.success) {
+    throw new Error("Invalid LLM primary output schema");
+  }
+
+  return parsed.data;
+}
+
+function scorePromptExerciseCandidate(
+  exercise: ExerciseCandidate,
+  params: {
+    difficultyLimit: number;
+    fallbackExerciseIds: Set<string>;
+    preferredPatterns: Set<string>;
+  },
+): number {
+  let score = 0;
+
+  if (params.fallbackExerciseIds.has(exercise.id)) {
+    score += 100;
+  }
+  if (params.preferredPatterns.has(exercise.movementPattern)) {
+    score += 12;
+  }
+  if (exercise.isCompound) {
+    score += 8;
+  }
+
+  const difficultyRank = EXPERIENCE_RANK[exercise.difficulty];
+  if (difficultyRank <= params.difficultyLimit) {
+    score += 12;
+  } else {
+    score -= 10 * (difficultyRank - params.difficultyLimit);
+  }
+
+  return score;
+}
+
+function readPlannerVerbosity(model: string): "low" | "medium" | "high" | undefined {
+  return resolveCompatibleVerbosity(model, process.env.LLM_PLANNER_VERBOSITY);
+}
+
+function readBooleanEnv(name: string): boolean {
+  const raw = process.env[name]?.trim().toLowerCase();
+  return raw === "1" || raw === "true" || raw === "yes";
+}
+
+function readOptionalPositiveIntEnv(name: string): number | null {
+  const raw = process.env[name]?.trim();
+  if (!raw) {
+    return null;
+  }
+
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function isTimeoutError(error: unknown): boolean {
+  const text = toErrorText(error).toLowerCase();
+  return text.includes("timeout") || text.includes("aborted");
+}
+
+function toErrorText(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error);
 }
 
 function estimateDuration(exercises: PlannedExercise[], sessionDurationMin: number): number {

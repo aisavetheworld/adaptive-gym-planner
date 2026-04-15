@@ -155,6 +155,8 @@ export function validateHardPlanConstraints(
     const missingCoverage = coverageIssues(
       weekPatternCounts,
       input.profileSnapshot.daysPerWeek,
+      exercisePool,
+      allowedEquipment,
       blockedPatterns,
     );
     issues.push(...missingCoverage);
@@ -295,7 +297,14 @@ function rebalanceWeekCoverage(params: {
   }
 
   const missing = requiredCoveragePatterns(params.week.days.length).filter(
-    (pattern) => (counts.get(pattern) ?? 0) === 0 && !params.blockedPatterns.has(pattern),
+    (pattern) =>
+      (counts.get(pattern) ?? 0) === 0 &&
+      feasibleCoveragePatterns(
+        params.week.days.length,
+        params.exercisePool,
+        params.allowedEquipment,
+        params.blockedPatterns,
+      ).includes(pattern),
   );
 
   for (const missingPattern of missing) {
@@ -408,10 +417,15 @@ function inferPatternFromExercise(
 function coverageIssues(
   patternCounts: Map<MovementPattern, number>,
   daysPerWeek: number,
+  exercisePool: ExerciseCandidate[],
+  allowedEquipment: Set<ExerciseCandidate["equipmentType"]>,
   blockedPatterns: Set<MovementPattern>,
 ): HardValidationIssue[] {
-  const required = requiredCoveragePatterns(daysPerWeek).filter(
-    (pattern) => !blockedPatterns.has(pattern),
+  const required = feasibleCoveragePatterns(
+    daysPerWeek,
+    exercisePool,
+    allowedEquipment,
+    blockedPatterns,
   );
   const missing = required.filter((pattern) => (patternCounts.get(pattern) ?? 0) === 0);
   if (missing.length === 0) {
@@ -424,6 +438,25 @@ function coverageIssues(
       message: `missing movement coverage: ${missing.join(", ")}`,
     },
   ];
+}
+
+function feasibleCoveragePatterns(
+  daysPerWeek: number,
+  exercisePool: ExerciseCandidate[],
+  allowedEquipment: Set<ExerciseCandidate["equipmentType"]>,
+  blockedPatterns: Set<MovementPattern>,
+): MovementPattern[] {
+  return requiredCoveragePatterns(daysPerWeek).filter((pattern) => {
+    if (blockedPatterns.has(pattern)) {
+      return false;
+    }
+
+    return exercisePool.some((item) => {
+      const equipmentOk =
+        item.equipmentType === "BODYWEIGHT" || allowedEquipment.has(item.equipmentType);
+      return equipmentOk && item.movementPattern === pattern && !blockedPatterns.has(item.movementPattern);
+    });
+  });
 }
 
 function requiredCoveragePatterns(daysPerWeek: number): MovementPattern[] {

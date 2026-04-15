@@ -9,3 +9,7 @@ tsconfig.tsbuildinfo
 prisma/dev.db
 prisma/dev.db-journal
 .DS_Store
+artifacts/*
+!artifacts/eval/
+artifacts/eval/*
+!artifacts/eval/.gitkeep
